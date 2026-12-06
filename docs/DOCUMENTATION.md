@@ -3,16 +3,17 @@
 
 ## **Plan Prac (DO USUNIĘCIA)** 
 
-|**Co?**|**Kto?**|**Zrobione**|
-|---|---|---|
-|Szablon sprawozdania|MG|TAK|
-|Kickstart projektu i repo|MG, KB||
-|Rozdziały wstępne 1, 2, 3|||
-|Generowanie szyfrogramów (i rozdział 4)|KB||
-|Ekstrakcja cech statystycznych (i rozdział 5)|MG||
-|Metoda klasyfikacji szyfrów (i rozdział 6)|MG||
-|Eksperymenty i wyniki (rozdział 7)|||
-|Podsumowanie + streszczenie|||
+| **Co?**                                         | **Kto?** | **Zrobione** |
+| ----------------------------------------------- | -------- | ------------ |
+| Szablon sprawozdania                            | MG       | TAK          |
+| Kickstart i repo                                | KB       | TAK          |
+| Rozdziały wstępne 1, 2, 3                       |          |              |
+| Generowanie szyfrogramów (i rozdział 4)         | KB       |              |
+| Ekstrakcja cech statystycznych (i rozdział 5)   | MG       |              |
+| Metoda klasyfikacji szyfrów (i rozdział 6)      | MG       |              |
+| Moduł przeprowadzania eksperymentów (7.1 - 7.3) | MG       |              |
+| Wyniki i omówienie (7.4 - 7.6)                  |          |              |
+| Podsumowanie + streszczenie                     |          |              |
 
 
 
@@ -198,44 +199,87 @@ Rozdział opisuje 4 szyfry, które model ma rozpoznawać, oraz moduł, który ge
 
 ## **5. Opis ekstrakcji cech statystycznych** 
 
-Rozdział opisuje, jakie liczby (cechy) wyliczamy z każdego szyfrogramu i jak działa moduł, który je liczy. 
+Rozdział opisuje, jakie liczby (cechy) wyliczamy z każdego szyfrogramu i jak działa moduł, który je liczy. Model Random Forest nie widzi samych bajtów szyfrogramu – dostaje tylko wektor 9 liczb, który streszcza jego właściwości statystyczne.
 
 ### **5.1. Lista cech** 
 
-Trzy pierwsze cechy wymienia opis projektu. Pozostałe są propozycją – można je dodać lub pominąć. 
+Trzy pierwsze cechy wymienia opis projektu. Pozostałe dodaliśmy, bo są proste do policzenia i mogą wykryć ślady, których pierwsze trzy nie widzą (np. rozmiar bloku).
 
-|Cecha|Co mierzy|Źródło|
-|---|---|---|
-|Entropia Shannona|Jak równo rozkładają się wartości bajtów|wymagania|
-|Autokorelacja|Podobieństwo ciągu do jego przesuniętej kopii|wymagania|
-|Test monobitowy|Czy zer i jedynek jest mniej więcej tyle samo|wymagania, NIST SP<br>800-22|
-|Test chi-kwadrat bajtów|Czy wszystkie 256 wartości bajtu pojawia się równie<br>często|propozycja|
-|Test serii (runs)|Liczba ciągów takich samych bitów z rzędu|propozycja, NIST SP<br>800-22|
-|Powtórzenia bloków 8 i<br>16 bajtów|Czy te same bloki się powtarzają (zdradza rozmiar<br>bloku)|propozycja|
+| **Cecha**                        | **Kolumna w CSV**                         | **Co mierzy**                                                           | **Wzór**                                                 | **Źródło**                 |
+| -------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------- |
+| Entropia Shannona                | entropy                                   | Jak równo rozkładają się wartości bajtów (0–8 bitów na bajt)            | H = −Σ p_i · log2(p_i)                                   | wymagania                  |
+| Autokorelacja                    | autocorr_1,<br>autocorr_8,<br>autocorr_16 | Podobieństwo ciągu bajtów do jego kopii przesuniętej o 1, 8 i 16 bajtów | współczynnik korelacji Pearsona między x\[i\] i x\[i+k\] | wymagania                  |
+| Test monobitowy                  | monobit                                   | Czy zer i jedynek jest mniej więcej tyle samo                           | \|liczba jedynek − liczba zer\| / √N                     | wymagania, NIST SP 800-22  |
+| Test chi-kwadrat bajtów          | chi2                                      | Czy wszystkie 256 wartości bajtu pojawiają się równie często            | Σ (O_i − n/256)² / (n/256)                               | propozycja                 |
+| Test serii (runs)                | runs                                      | Liczba ciągów takich samych bitów z rzędu, podzielona przez długość     | liczba serii / N                                         | propozycja, NIST SP 800-22 |
+| Powtórzenia bloków 8 i 16 bajtów | dup_blocks_8,<br>dup_blocks_16            | Jaka część bloków się powtarza (zdradza rozmiar bloku i tryb ECB)       | 1 − liczba różnych bloków / liczba bloków                | propozycja                 |
 
+Oznaczenia: n – długość próbki w bajtach, N = 8n – długość w bitach, x – ciąg wartości bajtów (0–255), p_i – udział bajtu o wartości i w próbce, O_i – liczba wystąpień bajtu o wartości i.
 
+Przesunięcia 8 i 16 bajtów w autokorelacji oraz rozmiary bloków 8 i 16 bajtów zostały wybrane celowo, są to rozmiary bloku DES/3DES (64 bity) i AES (128 bitów). Jeżeli szyfr zostawia ślady swojej budowy, najłatwiej znaleźć je właśnie w odstępach równych rozmiarowi bloku.
 
-- Przy każdej cesze: krótki opis słowny i wzór. Przykład dla entropii (p_i to częstość bajtu o wartości i): 
-
-H = -\sum_{i=0}^{255} p_i \log_2 p_iH = -\sum_{i=0}^{255} p_i \log_2 p_i
-
-- Przykład dla testu monobitowego (x_i to kolejne bity, n to liczba bitów): 
-
-S = \frac{\left| \sum_{i=1}^{n} (2x_i - 1) \right|}{\sqrt{n}}S = \frac{\left| \sum_{i=1}^{n} (2x_i - 1) \right|}{\sqrt{n}} 
+Razem jest to 9 cech. Wartości, których należy się spodziewać dla w pełni losowych danych, podano w punkcie 5.3.
 
 ### **5.2. Moduł ekstrakcji cech** 
 
-- Wejście: szyfrogram (bajty). Wyjście: wektor cech (jeden wiersz tabeli). 
+Wejście modułu to jeden szyfrogram (bajty). Wyjście to słownik 9 cech, czyli jeden wiersz tabeli. Ta sama funkcja (extract_features) liczy cechy danych treningowych i nowego szyfrogramu do rozpoznania.
 
-- Wynik zapisywany do pliku CSV: jeden wiersz = jedna próbka, ostatnie kolumny = nazwa szyfru i liczba rund. Liczba rund służy tylko do wyboru danych w eksperymentach – nie jest cechą dla modelu. 
+Pliki modułu (katalog features/):
 
-- Jakie biblioteki są użyte (np. NumPy) i ile trwa liczenie cech. 
+- features.py - Zawiera funkcje cech oraz metodę extract_features() i listę nazw cech FEATURE_NAMES
+- dataset.py - zamienia kryptogramy z generatora na tabelę (build_dataset())
+- plots.py - odpowiada za wykresy pudełkowe do punktu 5.3 (plot_feature_boxplots())
+
+Cechy modułu:
+
+- Bierze obiekty Cryptogram prosto z generatora (rozdział 4), bez plików pośrednich. Z każdego obiektu liczy cechy szyfrogramu i dopisuje do wiersza nazwę szyfru, liczbę rund i tryb pracy.
+- Format pliku CSV (data/features.csv) z cechami wygląda następująco: Najpierw 9 kolumn cech, a na końcu 3 kolumny opisu: cipher (nazwa szyfru – etykieta dla modelu), rounds (liczba rund) i mode (tryb pracy, puste dla RC4). Liczba rund i tryb służą tylko do wyboru danych w eksperymentach – nie są cechami dla modelu. Przykładowy wiersz:
+
+entropy,chi2,monobit,runs,autocorr_1,autocorr_8,autocorr_16,dup_blocks_8,dup_blocks_16,cipher,rounds,mode  
+7.9568,242.25,0.0663,0.5040,0.0135,-0.0086,-0.0074,0.0,0.0,AES,10,CBC
+
+- Długość próbki do analizy cech wynosiła 4096 bajtów, ponieważ entropia i test chi-kwadrat porównują liczności 256 możliwych wartości bajtu, więc próbka musi mieć dużo więcej niż 256 bajtów.
 
 ### **5.3. Wstępna analiza cech** 
 
-- Wykres rozkładu każdej cechy dla każdego szyfru (np. wykres pudełkowy). 
+Do analizy wykorzystano 800 próbek – po 200 dla AES (10 rund), DES (16 rund), 3DES (3 × 16 rund) i RC4. Każda próbka ma 4096 bajtów, tryb pracy to CBC, seed = 123. I co okazało się ważne tekst jawny to losowe bajty.
 
-- Krótki komentarz: które cechy już na oko różnią szyfry, a które nie. 
+Poniżej tabela z wynikami w formie średnich wartości cech +- odchylenie standardowe, dla szyfrów, oraz teoretyczne wartości w przypadku losowych danych:
+
+| **Cecha**     | **AES**         | **DES**         | **3DES**        | **RC4**         | **Teoria dla losowych danych** |
+| ------------- | --------------- | --------------- | --------------- | --------------- | ------------------------------ |
+| entropy       | 7,9547 ± 0,0037 | 7,9545 ± 0,0039 | 7,9545 ± 0,0036 | 7,9544 ± 0,0039 | ≈ 7,955 \*                     |
+| chi2          | 254,6 ± 20,7    | 255,2 ± 22,5    | 255,5 ± 20,3    | 255,8 ± 22,1    | 255 ± 22,6                     |
+| monobit       | 0,82 ± 0,60     | 0,82 ± 0,63     | 0,84 ± 0,65     | 0,80 ± 0,63     | 0,80 ± 0,60                    |
+| runs          | 0,4999 ± 0,0027 | 0,5002 ± 0,0027 | 0,4996 ± 0,0030 | 0,5000 ± 0,0028 | 0,5 ± 0,0028                   |
+| autocorr_1    | −0,0003 ± 0,015 | −0,0009 ± 0,015 | 0,0014 ± 0,014  | 0,0013 ± 0,016  | 0 ± 0,016                      |
+| autocorr_8    | −0,0017 ± 0,017 | −0,0001 ± 0,017 | 0,0003 ± 0,016  | 0,0004 ± 0,016  | 0 ± 0,016                      |
+| autocorr_16   | −0,0011 ± 0,016 | −0,0010 ± 0,016 | 0,0005 ± 0,016  | 0,0005 ± 0,016  | 0 ± 0,016                      |
+| dup_blocks_8  | 0               | 0               | 0               | 0               | ≈ 0                            |
+| dup_blocks_16 | 0               | 0               | 0               | 0               | ≈ 0                            |
+
+Od razu w oczy rzuca się, że średnie wartości są bardzo bliskie sobie, oraz bardzo bliskie wartością jakie powinny uzyskać losowe dane, widać to też na wykresach pudełkowych:
+
+|||
+|---|---|
+|![entropy](img/cechy_losowy_tekst/boxplot_entropy.png)|![chi2](img/cechy_losowy_tekst/boxplot_chi2.png)|
+|![monobit](img/cechy_losowy_tekst/boxplot_monobit.png)|![runs](img/cechy_losowy_tekst/boxplot_runs.png)|
+|![autocorr_1](img/cechy_losowy_tekst/boxplot_autocorr_1.png)|![autocorr_8](img/cechy_losowy_tekst/boxplot_autocorr_8.png)|
+|![autocorr_16](img/cechy_losowy_tekst/boxplot_autocorr_16.png)|![dup_blocks_8](img/cechy_losowy_tekst/boxplot_dup_blocks_8.png)|
+|![dup_blocks_16](img/cechy_losowy_tekst/boxplot_dup_blocks_16.png)||
+
+ak widać żadna cecha nie różni szyfrów. Pudełka wszystkich czterech szyfrów prawie całkowicie się pokrywają. Różnice średnich między szyframi są wielokrotnie mniejsze niż rozrzut wewnątrz jednego szyfru (np. dla chi2 średnie różnią się o ok. 1, a odchylenie standardowe to ok. 21). Dodatkowo wszystkie wartości zgadzają się z wartościami teoretycznymi dla w pełni losowych danych. Szyfrogram każdego z czterech szyfrów jest więc, z punktu widzenia tych cech, nieodróżnialny od losowego ciągu bajtów.
+
+Po analizie i poszukaniu przyczyn okazuje się, że przyczyną jest to, co szyfrujemy, a nie cechy, lub jakieś błędy. Skoro tekst jawny to losowe bajty, to jego zaszyfrowana wersja również jest losowa.
+
+- Szyfr blokowy z ustalonym kluczem jest permutacją bloków – każdy blok wejściowy zamienia na inny, bez powtórzeń. Losowy blok na wejściu daje więc losowy blok na wyjściu, niezależnie od budowy szyfru i liczby rund.
+- Z kolei RC4 łączy tekst jawny ze strumieniem klucza operacją XOR. Losowy tekst jawny połączony XOR z dowolnym strumieniem daje losowy wynik, nawet jeśli sam strumień ma jakieś słabości.
+
+Tak więc przy losowym tekście jawnym nie da się wystarczająco dobrze rozróżniać szyfrogramów na podstawie cech statystycznych, bo model Random Forest trenowany na takich danych mógłby tylko zgadywać. Dlatego został zmieniony sposób generowania tekstu jawnego na tekst o określonej strukturze, oraz została potwórzona analiza.
+
+### **5.4. Wstępna analiza cech – tekst jawny nielosowy**
+
+TODO
 
 ## **6. Implementacja metody klasyfikacji** 
 
@@ -294,7 +338,7 @@ Rozdział opisuje moduł testów: jakie eksperymenty zrobiono, jak liczono metry
 |---|---|---|---|
 |E1|Kryterium główne|AES (mniej rund) vs DES|liczba rund AES: [DO UZUPEŁNIENIA],<br>DES pełny|
 |E2|Rozpoznanie wszystkich<br>szyfrów|AES, DES, 3DES, RC4|Losowa liczba rund zarówno podczas<br>treningu jak i zgadywania|
-|E3|Grupa kontrolna|pełny AES vs losowe<br>bajty, model losowy|pełna liczba rund|
+|E3|Wpływ formatu danych na dokładność|AES, DES, 3DES, RC4|losowe dane, plik lorem ipsum, dokument word, dokument pdf|
 |E4|Wpływ liczby rund na<br>dokładność|AES, DES, 3DES, RC4|liczba rund jednego szyfru od 1 do<br>pełnej, pozostałe pełne; dla każdej<br>wartości osobny trening i test|
 
 

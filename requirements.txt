@@ -1,2 +1,5 @@
 pytest
 pycryptodome
+numpy
+pandas
+matplotlib
