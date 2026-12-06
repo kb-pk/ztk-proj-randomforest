@@ -9,10 +9,10 @@
 | Kickstart i repo                                | KB       | TAK          |
 | Rozdziały wstępne 1, 2, 3                       |          |              |
 | Generowanie szyfrogramów (i rozdział 4)         | KB       |              |
-| Ekstrakcja cech statystycznych (i rozdział 5)   | MG       |              |
-| Metoda klasyfikacji szyfrów (i rozdział 6)      | MG       |              |
-| Moduł przeprowadzania eksperymentów (7.1 - 7.3) | MG       |              |
-| Wyniki i omówienie (7.4 - 7.6)                  |          |              |
+| Ekstrakcja cech statystycznych (i rozdział 5)   | MG       | TAK          |
+| Metoda klasyfikacji szyfrów (i rozdział 6)      | MG       | TAK          |
+| Moduł przeprowadzania eksperymentów (7.2 - 7.4) | MG       | TAK          |
+| Wyniki i omówienie (7.1, 7.5, 7.6)              |          |              |
 | Podsumowanie + streszczenie                     |          |              |
 
 
@@ -409,7 +409,7 @@ Cały proces uruchamia się dwoma poleceniami:
 
 ## **7. Eksperymenty i wyniki** 
 
-Rozdział opisuje moduł testów: jakie eksperymenty zrobiono, jak liczono metryki i jakie wyszły wyniki. 
+Rozdział opisuje moduł eksperymentów: jakie eksperymenty przeprowadzono, na jakich danych, jak liczono metryki i jak rozumiemy grupę kontrolną. Moduł korzysta z gotowych modułów generowania szyfrogramów (rozdział 4), ekstrakcji cech (rozdział 5) i klasyfikacji (rozdział 6), nie zmieniając ich.
 
 ### **7.1. Środowisko** 
 
@@ -417,28 +417,78 @@ Rozdział opisuje moduł testów: jakie eksperymenty zrobiono, jak liczono metry
 
 ### **7.2. Plan eksperymentów** 
 
-|Nr|Co sprawdzamy|Klasy|Ustawienia|
-|---|---|---|---|
-|E1|Kryterium główne|AES (mniej rund) vs DES|liczba rund AES: [DO UZUPEŁNIENIA],<br>DES pełny|
-|E2|Rozpoznanie wszystkich<br>szyfrów|AES, DES, 3DES, RC4|Losowa liczba rund zarówno podczas<br>treningu jak i zgadywania|
-|E3|Wpływ formatu danych na dokładność|AES, DES, 3DES, RC4|losowe dane, plik lorem ipsum, dokument word, dokument pdf|
-|E4|Wpływ liczby rund na<br>dokładność|AES, DES, 3DES, RC4|liczba rund jednego szyfru od 1 do<br>pełnej, pozostałe pełne; dla każdej<br>wartości osobny trening i test|
+| **Nr** | **Co sprawdzamy**                    | **Klasy**                | **Ustawienia**                                                                                                                                  |
+| ------ | ------------------------------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1     | Kryterium główne                     | AES (mniej rund) vs DES  | liczba rund AES: od 1 do 10 (osobny model dla każdej wartości), DES pełny (16 rund); tryby CBC i ECB; tekst jawny txt i csv                      |
+| E2     | Rozpoznanie wszystkich szyfrów       | AES, DES, 3DES, RC4      | jeden zbiór danych: dla każdej próbki losowany tryb, liczba rund (od 1 do pełnej) i format tekstu jawnego, zarówno w treningu, jak i w teście     |
+| E3     | Wpływ formatu danych na dokładność   | AES, DES, 3DES, RC4      | 6 formatów tekstu jawnego (losowe bajty, txt, csv, docx, pdf, png), osobny model dla każdego formatu i trybu; losowa liczba rund                 |
+| E4     | Wpływ liczby rund na dokładność      | AES, DES, 3DES, RC4      | liczba rund jednego szyfru od 1 do pełnej, pozostałe pełne; dla każdej wartości osobny trening i test; tryby CBC i ECB; tekst jawny txt i csv     |
 
+Każda próbka ma 4096 bajtów, a szyfry mają pełną liczbę rund AES 10, DES 16, 3DES 3 × 16, chyba że eksperyment zmienia ją celowo. W 3DES zmniejszona liczba rund oznacza tę samą liczbę rund w każdym z trzech kroków DES. RC4 nie ma rund, więc we wszystkich eksperymentach działa tak samo.
 
+Dane do eksperymentów generowane są w trzech zbiorach:
+
+| **Plik**                          | **Zawartość**                                                                                                                       | **Liczba próbek** | **Eksperyment** |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- | --------------- |
+| rounds.csv                        | każda liczba rund każdego szyfru (AES 1–10, DES 1–16, 3DES 1–16, RC4), tekst jawny txt i csv, tryby CBC i ECB, po 200 próbek na każdą kombinację | 34 400            | E1, E4          |
+| random_rounds.csv                 | po 500 próbek na szyfr; tryb, liczba rund i format (jeden z 6) losowane osobno dla każdej próbki                                   | 2 000             | E2              |
+| random_rounds_per_format.csv      | dla każdego z 6 formatów i każdego trybu po 200 próbek na szyfr, liczba rund losowana                                              | 9 600             | E3              |
+
+Wszystkie eksperymenty (poza E2) liczone są osobno dla trybu CBC i ECB oraz osobno dla każdego źródła tekstu jawnego. Z analizy w punkcie 5.4 wynika, że oba tryby zachowują się zupełnie inaczej, a połączenie ich w jednym modelu ukryłoby, co każdy z nich ujawnia. E2 celowo łączy wszystko w jednym zbiorze, bo ma odpowiadać możliwie realnemu przypadkowi: przechwycony szyfrogram może pochodzić z dowolnego trybu, mieć dowolną liczbę rund i dowolny format danych. Jedynym ograniczeniem jest równa liczba próbek dla każdego szyfru.
+
+Każdy model trenowany jest tak samo jak w rozdziale 6: sprawdzenie danych i usunięcie duplikatów, podział 80/20 z zachowaniem proporcji szyfrów, trening i ocena na zbiorze testowym. Liczba modeli i sposób doboru hiperparametrów:
+
+| **Eksperyment** | **Liczba modeli**                        | **Próbek na model (trening / test)** | **Hiperparametry**              |
+| --------------- | ---------------------------------------- | ------------------------------------ | ------------------------------- |
+| E1              | 40 (10 liczb rund × 2 tryby × 2 źródła)  | 400 (320 / 80)                       | GridSearchCV (punkt 6.2)        |
+| E2              | 1 + 1 model grupy kontrolnej             | 2 000 (1 600 / 400)                  | GridSearchCV                    |
+| E3              | 12 (6 formatów × 2 tryby)                | 800 (640 / 160)                      | GridSearchCV                    |
+| E4              | 168 ((10 + 16 + 16) × 2 tryby × 2 źródła) | 800 (640 / 160)                      | wartości domyślne scikit-learn  |
+
+W E4 zrezygnowano ze strojenia hiperparametrów ze względu na liczbę modeli. Z punktu 6.2 wiadomo też, że na podobnych danych różnice między kombinacjami hiperparametrów są mniejsze niż losowy rozrzut wyniku.
+
+Wyniki każdego eksperymentu zapisywane są w katalogu results/experiments/ w postaci tabel CSV i wykresów:
+
+- E1 – accuracy w zależności od liczby rund AES (osobna linia dla każdego trybu i źródła, z zaznaczonym progiem 88%) oraz macierze pomyłek dla AES z 1 rundą,
+- E2 – accuracy modelu i grupy kontrolnej, raport precision / recall / F1, macierze pomyłek, ważność cech oraz accuracy w podziale na tryb i format,
+- E3 – accuracy dla każdego formatu (wykres słupkowy, osobny słupek dla każdego trybu),
+- E4 – accuracy w zależności od liczby rund wybranego szyfru (osobna linia dla każdego szyfru, osobny wykres dla każdego trybu i źródła) oraz recall szyfru o zmienionej liczbie rund.
 
 ### **7.3. Metryki** 
 
-- Accuracy – jaka część próbek została dobrze rozpoznana: 
+Wszystkie metryki liczone są na zbiorze testowym, którego model nie widział w czasie treningu ani doboru hiperparametrów.
 
-Accuracy = \frac{\text{liczba poprawnych odpowiedzi}}{\text{liczba wszystkich próbek}}Accuracy = \frac{\text{liczba poprawnych odpowiedzi}}{\text{liczba wszystkich próbek}} 
+- Accuracy – jaka część próbek została dobrze rozpoznana:
 
-- Precision, Recall i F1 dla każdej klasy – krótka definicja jednym zdaniem. 
+  Accuracy = liczba poprawnych odpowiedzi / liczba wszystkich próbek
 
-- Macierz pomyłek – tabela: które szyfry model myli z którymi. 
+  Jest to główna metryka projektu – według niej oceniane jest kryterium sukcesu ataku (Accuracy > 88%, punkt 3.4). Ponieważ w każdym eksperymencie liczba próbek każdego szyfru jest taka sama, accuracy nie jest zawyżone przez przewagę jednej klasy.
+
+- Precision (precyzja) – jaka część próbek, które model przypisał danemu szyfrowi, naprawdę pochodzi z tego szyfru: TP / (TP + FP).
+- Recall (czułość) – jaką część próbek danego szyfru model rozpoznał poprawnie: TP / (TP + FN). W E4 recall szyfru o zmienionej liczbie rund pokazuje, czy właśnie ten szyfr stał się rozpoznawalny.
+- F1 – średnia harmoniczna precision i recall: 2 · precision · recall / (precision + recall). Jest wysoka tylko wtedy, gdy obie są wysokie.
+
+  Oznaczenia: TP – próbki danego szyfru rozpoznane jako ten szyfr, FP – próbki innych szyfrów rozpoznane jako ten szyfr, FN – próbki danego szyfru rozpoznane jako inny szyfr.
+
+- Macierz pomyłek – tabela, w której wiersz to prawdziwy szyfr, a kolumna szyfr wskazany przez model. Liczby na przekątnej to poprawne odpowiedzi, a poza nią widać, które szyfry model myli z którymi (np. DES z 3DES).
+- Ważność cech (feature importance) – dla każdej cechy liczona przez Random Forest jako średni spadek nieczystości (impurity) węzłów, w których drzewa używają tej cechy. Ważności wszystkich cech sumują się do 1. Pokazuje, na których cechach model najbardziej się opiera.
 
 ### **7.4. Grupa kontrolna** 
 
-Wymagana w ocenie projektu. Służy do porównania: czy model faktycznie coś rozpoznaje, czy zgaduje. Określenie, że przy accuracy > 50% model jest lepszy niż losowe zgadywanie. W realnych przypadkach wykorzystywane liczby rund są różne, więc E2 sprawdza ten przypadek. 
+Grupa kontrolna służy do sprawdzenia, czy model faktycznie coś rozpoznaje, czy tylko zgaduje. Model, który zgaduje, przy n równolicznych klasach osiąga accuracy ok. 1/n, czyli:
+
+- 50% w E1 (2 klasy: AES i DES),
+- 25% w E2, E3 i E4 (4 klasy: AES, DES, 3DES i RC4).
+
+Wynik modelu ma znaczenie tylko wtedy, gdy jest wyraźnie wyższy od tego poziomu. Na wykresach wszystkich eksperymentów poziom zgadywania zaznaczony jest przerywaną linią.
+
+Sam poziom teoretyczny nie wystarcza jednak jako porównanie, bo model mógłby osiągać wynik nieco powyżej 1/n przez przypadek albo przez jakiś błąd w danych (np. tę samą próbkę w zbiorze treningowym i testowym). Dlatego jako grupę kontrolną przyjęto model wytrenowany na danych z losowo przemieszanymi etykietami:
+
+- dane, podział na zbiór treningowy i testowy, dobór hiperparametrów i ocena są dokładnie takie same jak dla właściwego modelu,
+- jedyna różnica to przemieszanie nazw szyfrów w zbiorze treningowym – każda próbka dostaje etykietę innej, losowej próbki. Zbiór testowy ma prawdziwe etykiety,
+- po przemieszaniu cechy nie mają żadnego związku z etykietami, więc model nie ma się czego nauczyć i może tylko zgadywać. Jego accuracy pokazuje poziom zgadywania zmierzony w tych samych warunkach, w jakich działa właściwy model.
+
+Za to sprawdzenie odpowiada eksperyment E2. Wybrano go, ponieważ odpowiada możliwie realnemu przypadkowi: w prawdziwym ruchu sieciowym liczby rund, tryby pracy i formaty danych są różne i nieznane, a E2 łączy je wszystkie w jednym zbiorze. W E2 trenowane są więc dwa modele na tych samych danych – właściwy i kontrolny z przemieszanymi etykietami – a porównanie ich accuracy pokazuje, ile model faktycznie rozpoznaje w takich warunkach.
 
 ### **7.5. Wyniki** 
 
