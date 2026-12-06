@@ -2,11 +2,13 @@
 
 1. Install the dependencies in `requirements.txt`.
 2. Run `python main.py`: for each mode (CBC, ECB) and each plaintext source (random bytes, txt, docx, pdf, png, csv) it generates 100 samples (4096 bytes each, full rounds) for each of AES, DES, 3DES, RC4. It saves all features to `data/features.csv`, boxplots to `results/<plaintext>_<mode>/`, and prints mean feature values (takes ~15 min).
+3. Run `python train.py`: trains Random Forest on `data/features.csv` (with hyperparameter tuning), prints test metrics, saves the model to `models/rf.joblib` and classifies a few new ciphertexts as a demo (takes ~1 min).
 
 ## TESTS
 
 - `test/test_ciphers_vs_pycrypto.py`: 13 tests that check whether full-rounds cipher implementations (with aligned block sizes, e.g. 512b) produce the same ciphertext given the same plaintext as the PyCryptodome implementations.
 - `test/test_features.py`: known-value tests of the feature extraction module.
+- `test/test_classifier.py`: tests of the classification module on small synthetic tables.
 
 To run tests do `python -m pytest`.
 
@@ -123,3 +125,84 @@ Known-value checks, no randomness needed:
 - `bytes(range(256)) * 16` → `entropy == 8`, `chi2 == 0`;
 - seeded random bytes → `entropy` close to 8, `runs` close to 0.5, autocorrelations close to 0;
 - `extract_features()` returns exactly `FEATURE_NAMES`, in that order.
+
+## CLASSIFICATION MODULE
+
+Goal: learn from the feature table which cipher produced a sample, and then name the cipher of a new ciphertext. Described in report chapter 6.
+
+### Place in the pipeline
+
+```
+data/features.csv  →  preprocessing  →  Random Forest (train + tune)  →  models/rf.joblib  →  classify(new ciphertext)
+```
+
+The module reads the CSV written by `main.py`, so training does not have to regenerate the data (generation takes ~15 min, training seconds). It does not know how the data was generated: experiments (chapter 7) choose the rows (mode, plaintext, rounds) with plain pandas filters and pass them in.
+
+### Files
+
+```
+classifier/
+  __init__.py        # re-exports the public API
+  preprocessing.py   # load and check the CSV, split into train / test   (report 6.1)
+  model.py           # train (with tuning), evaluate, save / load, classify (report 6.2, 6.3)
+train.py             # script: CSV -> trained model + printed metrics
+test/
+  test_classifier.py
+```
+
+### Public API
+
+```python
+from classifier import load_features, clean, split, train_model, evaluate, save_model, load_model, classify
+
+load_features(path="data/features.csv") -> DataFrame   # read CSV + clean()
+clean(df) -> DataFrame                                  # checks + drop duplicates (for tables built in memory)
+split(df, test_size=0.2, seed=123) -> X_train, X_test, y_train, y_test
+train_model(X_train, y_train, seed=123, param_grid=PARAM_GRID) -> RandomForestClassifier
+evaluate(model, X_test, y_test) -> dict          # accuracy, per-class report, confusion matrix, feature importances
+save_model(model, path) / load_model(path)
+classify(model, ciphertext: bytes) -> str        # e.g. "AES"
+```
+
+### Preprocessing (`preprocessing.py`)
+
+- `load_features()` reads the CSV and passes it to `clean()`, which checks it: all `FEATURE_NAMES` and `cipher` columns present, no missing or infinite values (otherwise `ValueError`).
+- It drops rows with identical features. RC4 ignores the mode, so with the same seed the CBC and ECB runs produce the same 600 RC4 samples. Kept twice, the same sample could land in both train and test sets and inflate the accuracy.
+- `split()` keeps only the `FEATURE_NAMES` columns as `X` (metadata are never features) and `cipher` as `y`. Split 80/20, stratified by `cipher` (same class proportions in both parts), fixed seed.
+- No label encoding: scikit-learn accepts cipher names as labels. No feature scaling: a tree only compares a feature with a threshold, so the scale does not matter.
+
+### Model (`model.py`)
+
+- `RandomForestClassifier` from scikit-learn, `random_state=seed`, `n_jobs=-1`.
+- Hyperparameters chosen with `GridSearchCV` (5-fold cross-validation, accuracy) **on the training set only**; the test set is used once, at the end:
+
+| Hyperparameter | Meaning | Checked values |
+|---|---|---|
+| `n_estimators` | number of trees | 100, 300 |
+| `max_depth` | max tree depth | None, 10, 20 |
+| `min_samples_leaf` | min samples in a leaf | 1, 3, 5 |
+
+  18 combinations × 5 folds = 90 small fits, below a minute for a few thousand rows. `param_grid=None` skips the search and uses scikit-learn defaults (for quick runs, e.g. many trainings in experiment E4).
+- `evaluate()` returns numbers only (accuracy, `classification_report`, confusion matrix as a DataFrame, `feature_importances_` as a Series). Plots of them belong to the experiments module (chapter 7).
+- `save_model()` / `load_model()` use `joblib`; models go to `models/` (in `.gitignore`).
+- `classify()` computes `extract_features(ciphertext)` – the same function that built the training data – and returns the predicted cipher name.
+
+### Script (`train.py`)
+
+```
+python train.py
+```
+
+Loads `data/features.csv`, splits, tunes and trains, prints the chosen hyperparameters, test accuracy, confusion matrix and feature importances, saves `models/rf.joblib`, and as a demo generates four new ciphertexts (one per cipher, ECB, lorem ipsum, seed 999 – not in the training data) and prints the cipher `classify()` returns for each. Takes ~1 min.
+
+Result on the current CSV (full rounds only, 4200 samples after removing duplicates): chosen `n_estimators=300, max_depth=10, min_samples_leaf=1`, test accuracy 0.33 (always answering the largest class would give 0.29). CBC and random-plaintext samples look random, so on them the model can only guess; on ECB with txt / csv it recognises AES by its block size; DES and 3DES stay confused. Reduced-round data (needed for the main criterion, AES with fewer rounds vs DES, Accuracy > 88%) will be generated by the experiments module.
+
+### Tests (`test/test_classifier.py`)
+
+- `load_features()` drops duplicate rows and rejects missing values;
+- `split()` returns only `FEATURE_NAMES` columns and keeps class proportions;
+- on a small synthetic table with two clearly separable classes the model reaches accuracy 1.0;
+- a saved and loaded model gives the same predictions;
+- `classify()` returns one of the known cipher names.
+
+New dependency: `scikit-learn` (brings `joblib`), added to `requirements.txt`.

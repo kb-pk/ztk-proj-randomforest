@@ -343,46 +343,69 @@ Co za tym idzie format danych ma duży wpływ na to, czy szyfry da się rozróż
 
 ## **6. Implementacja metody klasyfikacji** 
 
-Rozdział opisuje moduł rozpoznawania algorytmu: przygotowanie danych, trening modelu i użycie go na nowych szyfrogramach. 
+Rozdział opisuje moduł rozpoznawania algorytmu: przygotowanie danych, trening modelu Random Forest i użycie go do rozpoznania nowego szyfrogramu. Moduł nie generuje danych sam – czyta plik data/features.csv przygotowany przez moduł ekstrakcji cech (rozdział 5).
 
 ### **6.1. Przygotowanie danych (preprocessing)** 
 
-- Wczytanie pliku CSV z cechami, zamiana nazw szyfrów na liczby (etykiety). 
+Przygotowanie danych składa się z trzech kroków:
 
-- Sprawdzenie braków i błędnych wartości. 
+1. Wczytanie pliku CSV z cechami (funkcja load_features()).
+2. Sprawdzenie danych (funkcja clean()). Plik musi zawierać wszystkie 9 kolumn cech oraz kolumnę cipher z nazwą szyfru, a w cechach nie może być braków ani wartości nieskończonych. Jeśli któryś z tych warunków nie jest spełniony, program zgłasza błąd zamiast trenować model na złych danych. W obecnych danych nie znaleziono braków ani błędnych wartości.
+3. Podział na zbiór treningowy i testowy (funkcja split()) w proporcji 80/20, ze stałym seedem = 123. Podział jest warstwowy (stratified), tzn. w obu częściach udział każdego szyfru jest taki sam jak w całych danych.
 
-- Podział na zbiór treningowy i testowy (np. 80/20), z zachowaniem proporcji klas i stałym seedem. 
+Podczas sprawdzania danych okazało się, że część wierszy się powtarza. RC4 nie korzysta z trybu pracy, więc przy tym samym seedzie przebieg z trybem CBC i przebieg z trybem ECB dały dokładnie te same 600 próbek RC4. Gdyby zostawić oba egzemplarze, ta sama próbka mogłaby trafić jednocześnie do zbioru treningowego i testowego, a model „rozpoznawałby” ją tylko dlatego, że już ją widział, co zawyżyłoby wynik. Dlatego funkcja clean() usuwa wiersze o identycznych cechach. Z 4800 próbek zostaje 4200: po 1200 dla AES, DES i 3DES oraz 600 dla RC4.
 
-- Uwaga: Random Forest nie wymaga skalowania cech – warto to krótko napisać. 
+Do modelu trafia tylko 9 kolumn cech. Kolumny rounds, mode i plaintext służą jedynie do wyboru danych w eksperymentach, a cipher jest etykietą, którą model ma przewidzieć.
+
+Dwa kroki często spotykane w uczeniu maszynowym nie są tu potrzebne:
+
+- Zamiana nazw szyfrów na liczby – biblioteka scikit-learn przyjmuje etykiety w postaci tekstu (np. "AES") i sama zamienia je wewnętrznie na liczby.
+- Skalowanie cech – drzewo decyzyjne w każdym węźle porównuje jedną cechę z progiem (np. dup_blocks_8 > 0,01). Wynik takiego porównania nie zależy od skali cechy, więc to, że chi2 przyjmuje wartości rzędu setek, a runs około 0,5, nie ma znaczenia.
 
 ### **6.2. Model Random Forest** 
 
-- Użyta klasa: RandomForestClassifier z biblioteki scikit-learn. 
+Model to klasa RandomForestClassifier z biblioteki scikit-learn. Hiperparametry dobrano metodą przeszukiwania siatki (GridSearchCV) z 5-krotną walidacją krzyżową:
 
-- Tabela hiperparametrów, np.: 
+- Zbiór treningowy dzielony jest na 5 części. Dla każdej kombinacji hiperparametrów model trenowany jest 5 razy – za każdym razem na 4 częściach, a sprawdzany na piątej. Miarą jest średnia accuracy z tych 5 prób.
+- Wybierana jest kombinacja z najwyższą średnią, a model z tymi hiperparametrami trenowany jest ponownie na całym zbiorze treningowym.
+- Zbiór testowy nie bierze udziału w doborze hiperparametrów. Używany jest tylko raz, na końcu, do oceny gotowego modelu. Gdyby hiperparametry wybierać na podstawie wyniku na zbiorze testowym, ten wynik byłby zawyżony.
 
-|Hiperparametr|Co oznacza|Sprawdzane wartości|Wybrana wartość|
-|---|---|---|---|
-|n_estimators|liczba drzew|[DO UZUPEŁNIENIA]|[DO UZUPEŁNIENIA]|
-|max_depth|maksymalna głębokość<br>drzewa|[DO UZUPEŁNIENIA]|[DO UZUPEŁNIENIA]|
-|min_samples_leaf|min. liczba próbek w<br>liściu|[DO UZUPEŁNIENIA]|[DO UZUPEŁNIENIA]|
-|random_state|seed|–|[DO UZUPEŁNIENIA]|
+Sprawdzono 18 kombinacji (2 × 3 × 3), czyli 90 treningów, co trwa poniżej minuty:
 
+| **Hiperparametr** | **Co oznacza**                                              | **Sprawdzane wartości** | **Wybrana wartość** |
+| ----------------- | ----------------------------------------------------------- | ----------------------- | ------------------- |
+| n_estimators      | liczba drzew w lesie                                        | 100, 300                | 300                 |
+| max_depth         | maksymalna głębokość drzewa (None – bez ograniczenia)       | None, 10, 20            | 10                  |
+| min_samples_leaf  | minimalna liczba próbek w liściu                            | 1, 3, 5                 | 1                   |
+| random_state      | seed                                                        | –                       | 123                 |
 
+Pozostałe hiperparametry mają wartości domyślne biblioteki, m.in. max_features = √9 = 3, czyli w każdym węźle drzewo wybiera najlepszy podział spośród 3 losowo wybranych cech.
 
-- Jak dobrano hiperparametry: np. GridSearchCV z walidacją krzyżową (5 części) tylko na zbiorze treningowym. 
+Wybrane wartości dotyczą obecnych danych (pełna liczba rund, wszystkie tryby i źródła tekstu jawnego). Średnia accuracy w walidacji krzyżowej wynosiła od 0,329 do 0,346 dla wszystkich kombinacji, więc różnice między nimi są mniejsze niż rozrzut między częściami walidacji (odchylenie standardowe ok. 0,01). Na tych danych dobór hiperparametrów ma więc niewielkie znaczenie – model ma po prostu mało informacji, bo większość próbek wygląda jak losowe dane (punkt 5.4). Dla danych ze zmniejszoną liczbą rund wybór może być inny, dlatego funkcję treningu można uruchomić z inną siatką albo bez strojenia (z wartościami domyślnymi), co przyspiesza eksperymenty wymagające wielu treningów.
+
+Po treningu funkcja evaluate() liczy na zbiorze testowym accuracy, precision, recall i F1 dla każdego szyfru, macierz pomyłek oraz ważność cech (feature importance). Wyniki i ich omówienie znajdują się w rozdziale 7.
 
 ### **6.3. Klasyfikacja nowego szyfrogramu** 
 
-- Zapis wytrenowanego modelu do pliku (np. joblib). 
+Wytrenowany model zapisywany jest do pliku models/rf.joblib za pomocą biblioteki joblib (funkcje save_model() i load_model()). Dzięki temu do rozpoznania nowego szyfrogramu nie trzeba ponownie trenować modelu.
 
-- Funkcja, która dla jednego szyfrogramu liczy cechy i zwraca nazwę szyfru. 
+Funkcja classify(model, szyfrogram) przyjmuje bajty jednego szyfrogramu, liczy z nich 9 cech tą samą funkcją extract_features(), która posłużyła do przygotowania danych treningowych, i zwraca nazwę szyfru, np. "AES". Użycie tej samej funkcji gwarantuje, że model dostaje cechy policzone dokładnie w ten sam sposób, co podczas treningu.
+
+Na przykład dla czterech nowych szyfrogramów (tryb ECB, tekst lorem ipsum, pełna liczba rund, seed = 999, czyli inny niż w danych treningowych) model rozpoznał poprawnie AES, natomiast zamienił miejscami DES i 3DES, a RC4 wskazał jako AES. Jest to zgodne z analizą z punktu 5.4: przy pełnej liczbie rund w trybie ECB widać rozmiar bloku, ale DES i 3DES mają ten sam rozmiar bloku, a RC4 wygląda jak losowe dane.
 
 ### **6.4. Opis kodu** 
 
-- Krótki opis plików w repozytorium i bibliotek z requirements.txt. 
+Moduł znajduje się w katalogu classifier/:
 
-- Jak uruchomić cały proces – w skrócie, szczegóły w README.md. 
+- preprocessing.py – wczytanie i sprawdzenie danych, usunięcie duplikatów, podział na zbiór treningowy i testowy (load_features(), clean(), split()),
+- model.py – trening ze strojeniem hiperparametrów, ocena, zapis i odczyt modelu, rozpoznanie nowego szyfrogramu (train_model(), evaluate(), save_model(), load_model(), classify()).
+
+Skrypt train.py w głównym katalogu przeprowadza cały proces: wczytuje dane, dzieli je, stroi i trenuje model, wypisuje wyniki, zapisuje model i na koniec rozpoznaje kilka nowych szyfrogramów jako pokaz.
+
+Cały proces uruchamia się dwoma poleceniami:
+
+1. python main.py – generuje szyfrogramy, liczy cechy i zapisuje je do data/features.csv (ok. 15 minut),
+2. python train.py – trenuje model, wypisuje wyniki i zapisuje model do models/rf.joblib (ok. 1 minuty).
 
 ## **7. Eksperymenty i wyniki** 
 

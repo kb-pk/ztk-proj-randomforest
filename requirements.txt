@@ -3,3 +3,4 @@ pycryptodome
 numpy
 pandas
 matplotlib
+scikit-learn
