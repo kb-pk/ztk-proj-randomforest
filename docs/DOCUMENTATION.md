@@ -279,7 +279,67 @@ Tak więc przy losowym tekście jawnym nie da się wystarczająco dobrze rozró�
 
 ### **5.4. Wstępna analiza cech – tekst jawny nielosowy**
 
-TODO
+Aby sprawdzić, czy szyfry zostawiają ślady przy danych, które nie są losowe, generator dostał możliwość wyboru źródła tekstu jawnego (szczegóły w rozdziale 4). Obok losowych bajtów może on brać fragment wybranego pliku: dla każdej próbki losowane jest miejsce w pliku, od którego pobiera się 4096 bajtów. Pliki leżą w folderze plaintexts/. Poniżej ich właściwości przed zaszyfrowaniem (średnie z kolejnych fragmentów po 4096 bajtów):
+
+| **Źródło** | **Plik**            | **Rozmiar** | **Entropia** | **chi2** | **dup_blocks_8** | **dup_blocks_16** | **Uwagi**                                  |
+| ---------- | ------------------- | ----------- | ------------ | -------- | ---------------- | ----------------- | ------------------------------------------ |
+| txt        | lorem_ipsum.txt     | 59 KB       | 4,25         | 67 625   | 0,039            | 0,001             | zwykły tekst                               |
+| csv        | features_sample.csv | 113 KB      | 3,83         | 80 927   | 0,059            | 0,012             | tabela liczb (tekst)                       |
+| docx       | formatted_word.docx | 82 KB       | 7,38         | 36 591   | 0,077            | 0,073             | dokument Word, w środku archiwum ZIP       |
+| pdf        | pdf_file.pdf        | 508 KB      | 7,62         | 11 165   | 0,049            | 0,024             | większość treści skompresowana             |
+| png        | boxplot_entropy.png | 17 KB       | 7,67         | 6 647    | 0,023            | 0,016             | obraz, skompresowany                       |
+
+Jak widać w wynikach pliki txt i csv to zwykły tekst o niskiej entropii. Pliki docx, pdf i png są w dużej części skompresowane, więc już przed szyfrowaniem przypominają losowe bajty, choć zawierają powtarzające się fragmenty.
+
+Do analizy wygenerowano 4800 próbek: 2 tryby pracy (CBC i ECB) × 6 źródeł tekstu jawnego (losowe bajty i 5 plików) × 4 szyfry × 100 próbek. Każda próbka ma 4096 bajtów, wszystkie szyfry mają pełną liczbę rund, seed = 123. Źródło tekstu jawnego zapisywane jest w dodatkowej kolumnie plaintext pliku CSV (tak jak rounds i mode nie jest to cecha dla modelu).
+
+#### Tryb CBC
+
+W trybie CBC zmiana tekstu jawnego niewiele zmieniła. Dla wszystkich sześciu źródeł i wszystkich szyfrów średnie cechy są wciąż podobne jak dla losowych bajtów w punkcie 5.3, troszkę większe różnice między wynikami mogą wynikać z mniejszej ilości próbek z których wyciągana jest średnia niż w pukcie 5.3. Przykład dla tekstu lorem ipsum: 
+
+![txt CBC chi2](img/cechy_nielosowy_tekst/txt_CBC_boxplot_chi2.png)
+
+
+#### Tryb ECB
+
+W trybie ECB każdy blok jest szyfrowany osobno, tym samym kluczem. Dwa takie same bloki tekstu jawnego dają więc dwa takie same bloki szyfrogramu. Poniżej średnie wybranych cech:
+
+| **Źródło** | **Szyfr** | **Entropia** | **chi2** | **dup_blocks_8** | **dup_blocks_16** | **Próbki z powtórzeniami** |
+| ---------- | --------- | ------------ | -------- | ---------------- | ----------------- | -------------------------- |
+| losowe     | wszystkie | 7,954–7,955  | 252–257  | 0                | 0                 | 0%                         |
+| txt        | AES       | 7,955        | 255      | 0,002            | 0,002             | 16%                        |
+| txt        | DES       | 7,952        | 272      | 0,037            | 0,002             | 100%                       |
+| txt        | 3DES      | 7,951        | 278      | 0,040            | 0,002             | 100%                       |
+| csv        | AES       | 7,953        | 263      | 0,011            | 0,011             | 93%                        |
+| csv        | DES       | 7,947        | 302      | 0,058            | 0,011             | 100%                       |
+| csv        | 3DES      | 7,945        | 309      | 0,059            | 0,013             | 100%                       |
+| docx       | AES       | 7,758        | 2 985    | 0,085            | 0,085             | 28%                        |
+| docx       | DES       | 7,771        | 3 736    | 0,066            | 0,060             | 24%                        |
+| docx       | 3DES      | 7,764        | 3 913    | 0,068            | 0,063             | 31%                        |
+| pdf        | AES       | 7,934        | 458      | 0,023            | 0,023             | 16%                        |
+| pdf        | DES       | 7,937        | 413      | 0,028            | 0,015             | 23%                        |
+| pdf        | 3DES      | 7,905        | 928      | 0,048            | 0,025             | 40%                        |
+| png        | AES       | 7,953        | 265      | 0,017            | 0,017             | 75%                        |
+| png        | DES       | 7,952        | 267      | 0,022            | 0,017             | 76%                        |
+| png        | 3DES      | 7,953        | 266      | 0,025            | 0,019             | 85%                        |
+| wszystkie  | RC4       | 7,954–7,955  | 252–256  | 0                | 0                 | 0%                         |
+
+
+|||
+|---|---|
+|![txt ECB dup_blocks_8](img/cechy_nielosowy_tekst/txt_ECB_boxplot_dup_blocks_8.png)|![txt ECB dup_blocks_16](img/cechy_nielosowy_tekst/txt_ECB_boxplot_dup_blocks_16.png)|
+|![csv ECB dup_blocks_8](img/cechy_nielosowy_tekst/csv_ECB_boxplot_dup_blocks_8.png)|![txt ECB chi2](img/cechy_nielosowy_tekst/txt_ECB_boxplot_chi2.png)|
+|![docx ECB entropy](img/cechy_nielosowy_tekst/docx_ECB_boxplot_entropy.png)|![png ECB dup_blocks_8](img/cechy_nielosowy_tekst/png_ECB_boxplot_dup_blocks_8.png)|
+
+Co można zatem zaobserwować:
+
+- Wartości dup_blocks w szyfrogramie są prawie takie same jak w samym pliku (np. txt: 0,039 w pliku i 0,037 w szyfrogramie DES dla bloków 8-bajtowych). Szyfr w trybie ECB raczej przenosi powtórzenia z tekstu jawnego do szyfrogramu.
+- Dla ECB powtórzenia bloków zdradzają rozmiar bloku. Dla tekstu niekompresowanego (txt i csv) dup_blocks_8 > dup_blocks_16 w 100% próbek DES i 3DES i w 0% próbek AES, więc na tych danych AES daje się całkowicie oddzielić od DES.
+- docx i pdf zachowują się dwojako. Większość próbek wygląda losowo (mediana entropii dla docx to 7,95), ale część fragmentów pliku jest silnie powtarzalna – wtedy entropia spada nawet do ok. 5,9, a chi2 zauważalnie rośnie. Stąd bardzo duży rozrzut tych cech (widoczny na wykresie entropii jako wiele wartości odstających).
+- RC4 zawsze wygląda losowo. Nie używa on trybu pracy, a tekst jawny łączy XOR ze strumieniem klucza, który nie powtarza się co blok. Dlatego dla każdego źródła wszystkie cechy RC4 są takie jak dla losowych danych.
+- Niestety DES i 3DES są nieodróżnialne. Mają ten sam rozmiar bloku, a to, które bloki się powtarzają, zależy tylko od tekstu jawnego. Ich cechy różnią się tylko w granicach losowego rozrzutu.
+
+Co za tym idzie format danych ma duży wpływ na to, czy szyfry da się rozróżnić, a przy pełnej liczbie rund cechy statystyczne nie widzą budowy samych szyfrów. Do tego w trybie CBC szyfrogramy są nieodróżnialne od losowych danych, więc klasyfikator będzie miał duże trudności w części przypadków.
 
 ## **6. Implementacja metody klasyfikacji** 
 

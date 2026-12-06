@@ -1,7 +1,7 @@
 ## USAGE
 
 1. Install the dependencies in `requirements.txt`.
-2. Run `python main.py`: generates 200 samples (4096 bytes each, CBC, full rounds) for each of AES, DES, 3DES, RC4, saves their features to `data/features.csv` and feature boxplots to `results/`, and prints mean feature values per cipher (takes ~3 min).
+2. Run `python main.py`: for each mode (CBC, ECB) and each plaintext source (random bytes, txt, docx, pdf, png, csv) it generates 100 samples (4096 bytes each, full rounds) for each of AES, DES, 3DES, RC4. It saves all features to `data/features.csv`, boxplots to `results/<plaintext>_<mode>/`, and prints mean feature values (takes ~15 min).
 
 ## TESTS
 
@@ -13,6 +13,28 @@ To run tests do `python -m pytest`.
 ## CONTEXT
 
 The `/docs` directory contains the documents defining the project.
+
+## PLAINTEXT SOURCES
+
+`CryptogramGen(..., plaintext_source=...)` decides what is encrypted. Sources are in `ciphergen/plaintexts.py`; each is a function `(rng, length) -> bytes`:
+
+- `random_bytes` (default) — uniformly random bytes;
+- `file_fragments(path)` — a fragment of the file starting at a random offset (the file must be at least one sample long).
+
+Both use the generator's `rng`, so results depend only on the seed. Input files are in `plaintexts/` (tracked in git, unlike `data/` with generated output):
+
+| File | Content | Note |
+|---|---|---|
+| `lorem_ipsum.txt` | plain text | strongly structured |
+| `features_sample.csv` | numeric CSV (copy of an earlier `data/features.csv`) | structured text |
+| `formatted_word.docx` | Word document | ZIP-compressed, close to random |
+| `pdf_file.pdf` | PDF document | mostly compressed streams |
+| `boxplot_entropy.png` | boxplot image | deflate-compressed |
+
+```python
+from ciphergen.plaintexts import file_fragments
+gen = CryptogramGen(seed=123, block_bitsize=32768, plaintext_source=file_fragments("plaintexts/lorem_ipsum.txt"))
+```
 
 ## FEATURE EXTRACTION MODULE
 
@@ -74,24 +96,24 @@ Edge cases: constant data has zero variance, so Pearson correlation is undefined
 `data/features.csv`, one row per sample:
 
 ```
-entropy,chi2,monobit,runs,autocorr_1,autocorr_8,autocorr_16,dup_blocks_8,dup_blocks_16,cipher,rounds,mode
-7.95,248.1,0.42,0.501,0.003,-0.012,0.008,0.0,0.0,AES,4,CBC
+entropy,chi2,monobit,runs,autocorr_1,autocorr_8,autocorr_16,dup_blocks_8,dup_blocks_16,cipher,rounds,mode,plaintext
+7.95,248.1,0.42,0.501,0.003,-0.012,0.008,0.0,0.0,AES,4,CBC,txt
 ```
 
-The last three columns are metadata, **not features**: `cipher` is the label, `rounds` and `mode` are only used to select data in experiments (`mode` is empty for RC4). The classifier reads only the `FEATURE_NAMES` columns. `data/` goes to `.gitignore`, since it can be regenerated from the seed.
+The last four columns (`META_COLUMNS`) are metadata, **not features**: `cipher` is the label, `rounds`, `mode` and `plaintext` (name of the plaintext source) are only used to select data in experiments. `build_dataset()` leaves `mode` empty for RC4; `main.py` overwrites it with the mode setting of the run, so RC4 rows can be selected together with the block ciphers. The classifier reads only the `FEATURE_NAMES` columns. `data/` goes to `.gitignore`, since it can be regenerated from the seed.
 
 ### Usage (see `main.py`)
 
 ```python
 gen = CryptogramGen(seed=123, block_bitsize=...)
 cryptograms = gen.iterator(yielder, max_iterations=4000)
-df = build_dataset(cryptograms)
+df = build_dataset(cryptograms, plaintext="random")
 df.to_csv("data/features.csv", index=False)
 ```
 
 ### Preliminary analysis (report 5.3)
 
-`plot_feature_boxplots(df, out_dir)` saves one PNG per feature (boxplot, one box per cipher) to `results/`.
+`plot_feature_boxplots(df, out_dir)` saves one PNG per feature (boxplot, one box per cipher) to `out_dir` (`main.py` uses `results/<plaintext>_<mode>/`).
 
 ### Tests (`test/test_features.py`)
 

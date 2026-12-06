@@ -10,6 +10,7 @@ from typing import Callable, Iterator
 from ciphergen.ciphers.aes import aes_block_rounds
 from ciphergen.ciphers.des import des_block_rounds
 from ciphergen.ciphers.rc4 import rc4_rounds
+from ciphergen.plaintexts import PlaintextSource, random_bytes
 
 triple_des_block_rounds = importlib.import_module("ciphergen.ciphers.3des").triple_des_block_rounds
 
@@ -91,6 +92,7 @@ class CryptogramGen:
         seed: int,
         block_bitsize: int,
         default_mode: CipherMode = CipherMode.CBC,
+        plaintext_source: PlaintextSource = random_bytes,
     ) -> None:
         if block_bitsize <= 0 or block_bitsize % 8 != 0:
             raise ValueError("block_bitsize must be a positive multiple of 8.")
@@ -98,6 +100,7 @@ class CryptogramGen:
         self.block_bitsize = block_bitsize
         self.block_bytesize = block_bitsize // 8
         self.default_mode = default_mode
+        self.plaintext_source = plaintext_source
         self._rng = random.Random(seed)
 
     def _derive_key_and_iv(
@@ -200,7 +203,7 @@ class CryptogramGen:
             else:
                 raise ValueError("yielder must return (cipher, rounds) or (cipher, rounds, mode)")
 
-            plaintext = self._rng.randbytes(self.block_bytesize)
+            plaintext = self.plaintext_source(self._rng, self.block_bytesize)
             key, iv = self._derive_key_and_iv(cipher_type, iter_num, step_num)
             ciphertext = self._encrypt_with_rounds(cipher_type, mode, key, iv, plaintext, rounds)
 
